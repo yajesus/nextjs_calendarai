@@ -202,20 +202,20 @@ export default function MockCallInterface({
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-2 sm:p-4">
-      <div className="bg-white rounded-xl sm:rounded-2xl shadow-2xl w-full max-w-md h-[90vh] sm:h-[600px] max-h-[90vh] flex flex-col">
+      <div className="bg-white rounded-lg shadow-2xl w-full max-w-md h-[90vh] sm:h-[600px] max-h-[90vh] flex flex-col border border-slate-200">
         {/* Call Header */}
-        <div className="bg-gradient-to-r from-blue-500 to-blue-600 text-white p-4 sm:p-6 rounded-t-xl sm:rounded-t-2xl flex-shrink-0">
+        <div className="bg-gradient-to-r from-slate-700 to-slate-800 text-white p-4 sm:p-6 rounded-t-lg flex-shrink-0">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
               <h2 className="text-lg sm:text-xl font-semibold truncate">{appointment.patient_name}</h2>
-              <p className="text-xs sm:text-sm opacity-90 truncate">{appointment.phone}</p>
-              <p className="text-xs opacity-75 mt-1 truncate">
+              <p className="text-xs sm:text-sm text-slate-200 truncate">{appointment.phone}</p>
+              <p className="text-xs text-slate-300 mt-1 truncate">
                 {format(new Date(appointment.appointment_time), "PPP 'at' p")}
               </p>
             </div>
             <button
               onClick={handleEndCall}
-              className="p-2 sm:p-3 rounded-full bg-red-500 hover:bg-red-600 transition-colors active:scale-95 flex-shrink-0"
+              className="p-2 sm:p-3 rounded-full bg-red-600 hover:bg-red-700 transition-colors active:scale-95 flex-shrink-0 shadow-sm"
               aria-label="End call"
             >
               <PhoneOff size={20} className="sm:w-6 sm:h-6" />
@@ -228,21 +228,21 @@ export default function MockCallInterface({
                   <Phone className="animate-pulse text-white w-full h-full" />
                   <div className="absolute inset-0 border-2 border-white rounded-full animate-ping opacity-75"></div>
                 </div>
-                <span className="text-xs sm:text-sm">Connecting...</span>
+                <span className="text-xs sm:text-sm text-slate-200">Connecting...</span>
               </div>
             )}
             {callStatus === "connected" && (
               <div className="flex items-center justify-center gap-2">
-                <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></div>
-                <span className="text-xs sm:text-sm">Call Connected</span>
+                <div className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse"></div>
+                <span className="text-xs sm:text-sm text-slate-200">Call Connected</span>
               </div>
             )}
             {openAIStatus && callStatus === "connected" && (
               <div
-                className={`flex items-center justify-center gap-1 text-xs px-2 py-1 rounded ${
+                className={`flex items-center justify-center gap-1 text-xs px-2 py-1 rounded-md border ${
                   openAIStatus.configured
-                    ? "bg-green-200 text-green-900"
-                    : "bg-yellow-200 text-yellow-900"
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : "bg-amber-50 text-amber-700 border-amber-200"
                 }`}
                 title={openAIStatus.message}
               >
@@ -256,15 +256,15 @@ export default function MockCallInterface({
         </div>
 
         {/* Messages Area */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4 bg-gray-50 min-h-0">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4 bg-slate-50 min-h-0">
           {callStatus === "ringing" ? (
             <div className="flex items-center justify-center h-full">
               <div className="text-center">
                 <div className="relative w-16 h-16 sm:w-20 sm:h-20 mx-auto mb-4">
-                  <Phone className="absolute inset-0 animate-pulse text-blue-500 w-full h-full" />
-                  <div className="absolute inset-0 border-4 border-blue-200 rounded-full animate-ping opacity-50"></div>
+                  <Phone className="absolute inset-0 animate-pulse text-slate-600 w-full h-full" />
+                  <div className="absolute inset-0 border-4 border-slate-300 rounded-full animate-ping opacity-50"></div>
                 </div>
-                <p className="text-sm sm:text-base text-gray-600">Connecting to {appointment.patient_name}...</p>
+                <p className="text-sm sm:text-base text-slate-600">Connecting to {appointment.patient_name}...</p>
               </div>
             </div>
           ) : (
@@ -279,13 +279,13 @@ export default function MockCallInterface({
                   <div
                     className={`max-w-[85%] sm:max-w-[80%] rounded-lg p-2.5 sm:p-3 ${
                       message.role === "user"
-                        ? "bg-blue-500 text-white"
-                        : "bg-white text-gray-800 shadow"
+                        ? "bg-slate-700 text-white"
+                        : "bg-white text-slate-800 shadow-sm border border-slate-200"
                     }`}
                   >
                     <p className="text-xs sm:text-sm break-words whitespace-pre-wrap">{message.content}</p>
                     <p className={`text-xs opacity-70 mt-1 ${
-                      message.role === "user" ? "text-blue-100" : "text-gray-500"
+                      message.role === "user" ? "text-slate-300" : "text-slate-500"
                     }`}>
                       {format(message.timestamp, "HH:mm")}
                     </p>
@@ -294,8 +294,8 @@ export default function MockCallInterface({
               ))}
               {isLoading && (
                 <div className="flex justify-start">
-                  <div className="bg-white rounded-lg p-2.5 sm:p-3 shadow">
-                    <Loader2 className="animate-spin text-blue-500 sm:w-5 sm:h-5" size={18} />
+                  <div className="bg-white rounded-lg p-2.5 sm:p-3 shadow-sm border border-slate-200">
+                    <Loader2 className="animate-spin text-slate-600 sm:w-5 sm:h-5" size={18} />
                   </div>
                 </div>
               )}
@@ -306,7 +306,7 @@ export default function MockCallInterface({
 
         {/* Input Area */}
         {callStatus === "connected" && (
-          <div className="p-3 sm:p-4 border-t bg-white rounded-b-xl sm:rounded-b-2xl flex-shrink-0">
+          <div className="p-3 sm:p-4 border-t border-slate-200 bg-white rounded-b-lg flex-shrink-0">
             <div className="flex gap-2">
               <input
                 type="text"
@@ -319,19 +319,19 @@ export default function MockCallInterface({
                   }
                 }}
                 placeholder="Type your message..."
-                className="flex-1 px-3 sm:px-4 py-2 text-sm sm:text-base border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="flex-1 px-3 sm:px-4 py-2 text-sm sm:text-base border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-slate-500"
                 disabled={isLoading}
               />
               <button
                 onClick={handleSendMessage}
                 disabled={isLoading || !inputMessage.trim()}
-                className="px-3 sm:px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors active:scale-95 flex-shrink-0"
+                className="px-3 sm:px-4 py-2 bg-slate-700 text-white rounded-lg hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors active:scale-95 flex-shrink-0 shadow-sm"
                 aria-label="Send message"
               >
                 <Send size={18} className="sm:w-5 sm:h-5" />
               </button>
             </div>
-            <p className="text-xs text-gray-500 mt-2 text-center hidden sm:block">
+            <p className="text-xs text-slate-500 mt-2 text-center hidden sm:block">
               Press Enter to send, or click the send button
             </p>
           </div>

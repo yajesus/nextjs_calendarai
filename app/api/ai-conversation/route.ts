@@ -19,6 +19,10 @@ export async function POST(request: Request) {
     const hasOpenAI = hasOpenAIKey();
     const openaiApiKey = process.env.OPENAI_API_KEY;
     console.log("🔍 OpenAI API Key configured:", hasOpenAI);
+    
+    // Get the last user message for date extraction if needed
+    const lastUserMessage = messages.filter((m: Message) => m.role === "user").pop()?.content || "";
+    console.log("💬 Last user message:", lastUserMessage);
 
     let aiResponse = "";
     let shouldUpdate = false;
@@ -117,42 +121,55 @@ Current appointment time: ${appointmentDate.toISOString()}`,
                 if (parsed.action === "confirm" || parsed.status === "confirmed") {
                   updateData.status = "confirmed";
                 } else if (parsed.action === "reschedule") {
+                  console.log("🔄 Reschedule action detected");
+                  console.log("📋 Parsed newAppointmentTime:", parsed.newAppointmentTime);
+                  console.log("💬 Last user message:", lastUserMessage);
+                  
+                  let newDate: Date | null = null;
+                  
+                  // First, try to use the AI's structured response
                   if (parsed.newAppointmentTime) {
-                    // Validate and format the date
-                    const newDate = new Date(parsed.newAppointmentTime);
-                    if (!isNaN(newDate.getTime())) {
-                      // Ensure the date is valid and in the future
-                      const now = new Date();
-                      if (newDate < now) {
-                        console.warn("⚠️ Rescheduled date is in the past, adjusting to current time + 1 hour");
-                        newDate.setHours(now.getHours() + 1);
-                      }
-                      updateData.appointment_time = newDate.toISOString();
-                      updateData.status = "confirmed";
-                      console.log("📅 Rescheduling to:", newDate.toISOString());
-                    } else {
+                    console.log("📅 AI provided newAppointmentTime:", parsed.newAppointmentTime);
+                    newDate = new Date(parsed.newAppointmentTime);
+                    if (isNaN(newDate.getTime())) {
                       console.error("❌ Invalid date format from AI:", parsed.newAppointmentTime);
-                      // Try to extract from message as fallback
-                      const extractedDate = extractDateFromAIResponse(parsed.message || aiMessage, appointment.appointment_time);
-                      if (extractedDate) {
-                        updateData.appointment_time = extractedDate.toISOString();
-                        updateData.status = "confirmed";
-                        console.log("📅 Extracted date from message:", extractedDate.toISOString());
-                      } else {
-                        console.error("❌ Could not extract valid date from AI response");
-                        // Don't set shouldUpdate if we can't get a valid date
-                        shouldUpdate = false;
+                      newDate = null;
+                    } else {
+                      console.log("✅ Valid date from AI:", newDate.toISOString());
+                    }
+                  }
+                  
+                  // If AI didn't provide a valid date, extract from user's last message
+                  if (!newDate || isNaN(newDate.getTime())) {
+                    console.log("🔍 Extracting date from user's message:", lastUserMessage);
+                    newDate = extractDateFromMessage(lastUserMessage, appointment.appointment_time);
+                    if (newDate && !isNaN(newDate.getTime())) {
+                      console.log("✅ Extracted date from user message:", newDate.toISOString());
+                    } else {
+                      console.log("❌ Could not extract from user message, trying AI message");
+                      // Last resort: try AI's response message
+                      newDate = extractDateFromMessage(parsed.message || aiMessage, appointment.appointment_time);
+                      if (newDate && !isNaN(newDate.getTime())) {
+                        console.log("✅ Extracted date from AI message:", newDate.toISOString());
                       }
                     }
-                  } else {
-                    console.error("❌ Reschedule action but no newAppointmentTime provided");
-                    // Try to extract from message
-                    const extractedDate = extractDateFromAIResponse(parsed.message || aiMessage, appointment.appointment_time);
-                    if (extractedDate) {
-                      updateData.appointment_time = extractedDate.toISOString();
-                      updateData.status = "confirmed";
-                      shouldUpdate = true;
+                  }
+                  
+                  if (newDate && !isNaN(newDate.getTime())) {
+                    // Ensure the date is valid and in the future
+                    const now = new Date();
+                    if (newDate < now) {
+                      console.warn("⚠️ Rescheduled date is in the past, adjusting to current time + 1 hour");
+                      newDate = new Date(now);
+                      newDate.setHours(now.getHours() + 1);
                     }
+                    updateData.appointment_time = newDate.toISOString();
+                    updateData.status = "confirmed";
+                    console.log("✅ Final rescheduled date to save:", newDate.toISOString());
+                    console.log("✅ Update data:", updateData);
+                  } else {
+                    console.error("❌ Could not extract valid date from any source");
+                    shouldUpdate = false;
                   }
                 } else if (parsed.action === "cancel" || parsed.status === "cancelled") {
                   updateData.status = "cancelled";
@@ -235,32 +252,47 @@ function getRuleBasedResponse(
   shouldUpdate: boolean;
   updateData: { status?: string; appointment_time?: string };
 } {
-  const lastUserMessage = messages[messages.length - 1]?.content?.toLowerCase() || "";
+  const lastUserMessageObj = messages[messages.length - 1];
+  const lastUserMessage = lastUserMessageObj?.content || "";
+  const lowerMessage = lastUserMessage.toLowerCase();
+  
+  console.log("🔄 Rule-based response - last user message:", lastUserMessage);
+  
   let response = "";
   let shouldUpdate = false;
   let updateData: { status?: string; appointment_time?: string } = {};
 
-  if (lastUserMessage.includes("confirm") || lastUserMessage.includes("yes") || lastUserMessage.includes("i'll be there") || lastUserMessage.includes("sure") || lastUserMessage.includes("okay")) {
-    response = `Great! I've confirmed your appointment for ${new Date(appointment.appointment_time).toLocaleDateString()} at ${new Date(appointment.appointment_time).toLocaleTimeString()}. We'll see you then! Is there anything else I can help you with?`;
-    shouldUpdate = true;
-    updateData.status = "confirmed";
-  } else if (lastUserMessage.includes("cancel") || lastUserMessage.includes("can't make it") || lastUserMessage.includes("won't be able")) {
-    response = `I understand. Would you like to reschedule your appointment, or should I cancel it for you?`;
-    shouldUpdate = false;
-  } else if (lastUserMessage.includes("reschedule") || lastUserMessage.includes("change time") || lastUserMessage.includes("different time")) {
-    response = `I'd be happy to help you reschedule. What date and time would work better for you? Please provide a date and time, and I'll update your appointment.`;
-    shouldUpdate = false;
-  } else if (lastUserMessage.match(/\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d{2}-\d{2}/) || lastUserMessage.includes("tomorrow") || lastUserMessage.includes("next week")) {
+  // Check for reschedule intent - look for date patterns or reschedule keywords
+  const hasRescheduleIntent = lowerMessage.includes("reschedule") || 
+                              lowerMessage.includes("change time") || 
+                              lowerMessage.includes("different time") ||
+                              lowerMessage.includes("make the date") ||
+                              /(january|february|march|april|may|june|july|august|september|october|november|december)/i.test(lastUserMessage) ||
+                              /\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d{2}-\d{2}/.test(lastUserMessage) ||
+                              lowerMessage.includes("tomorrow") ||
+                              lowerMessage.includes("next week");
+
+  if (hasRescheduleIntent) {
+    console.log("🔍 Detected reschedule intent, extracting date...");
     const newDate = extractDateFromMessage(lastUserMessage, appointment.appointment_time);
-    if (newDate) {
+    if (newDate && !isNaN(newDate.getTime())) {
       response = `Perfect! I've rescheduled your appointment to ${newDate.toLocaleDateString()} at ${newDate.toLocaleTimeString()}. Is this time convenient for you?`;
       shouldUpdate = true;
       updateData.appointment_time = newDate.toISOString();
       updateData.status = "confirmed";
+      console.log("✅ Rule-based: Rescheduled to", newDate.toISOString());
     } else {
-      response = `I'd like to help you reschedule. Could you please provide a specific date and time? For example: "December 25th at 2 PM" or "tomorrow at 10 AM".`;
+      response = `I'd be happy to help you reschedule. What date and time would work better for you? Please provide a date and time, and I'll update your appointment. For example: "December 13th, 2025 at 1:51 PM" or "tomorrow at 10 AM".`;
+      shouldUpdate = false;
     }
-  } else if (lastUserMessage.includes("thank") || lastUserMessage.includes("thanks")) {
+  } else if (lowerMessage.includes("confirm") || lowerMessage.includes("yes") || lowerMessage.includes("i'll be there") || lowerMessage.includes("sure") || lowerMessage.includes("okay")) {
+    response = `Great! I've confirmed your appointment for ${new Date(appointment.appointment_time).toLocaleDateString()} at ${new Date(appointment.appointment_time).toLocaleTimeString()}. We'll see you then! Is there anything else I can help you with?`;
+    shouldUpdate = true;
+    updateData.status = "confirmed";
+  } else if (lowerMessage.includes("cancel") || lowerMessage.includes("can't make it") || lowerMessage.includes("won't be able")) {
+    response = `I understand. Would you like to reschedule your appointment, or should I cancel it for you?`;
+    shouldUpdate = false;
+  } else if (lowerMessage.includes("thank") || lowerMessage.includes("thanks")) {
     response = `You're welcome! Have a great day, and we'll see you at your appointment. Goodbye!`;
     shouldUpdate = false;
   } else {
@@ -284,38 +316,141 @@ function extractDateFromAIResponse(message: string, currentAppointmentTime: stri
   return extractDateFromMessage(message.toLowerCase(), currentAppointmentTime);
 }
 
-// Helper function to extract date from message (simplified)
+// Enhanced function to extract date from message
 function extractDateFromMessage(message: string, currentAppointmentTime: string): Date | null {
   const lowerMessage = message.toLowerCase();
   const now = new Date();
   const currentAppt = new Date(currentAppointmentTime);
 
-  // Handle "tomorrow"
+  console.log("🔍 extractDateFromMessage called with:", message);
+
+  // Pattern 1: "December 13th, 2025 at 1:51 PM" or "December 13, 2025 at 1:51 PM"
+  const monthDayYearPattern = /(january|february|march|april|may|june|july|august|september|october|november|december)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\s+at\s+(\d{1,2}):(\d{2})\s*(am|pm)/i;
+  const monthDayYearMatch = message.match(monthDayYearPattern);
+  if (monthDayYearMatch) {
+    const monthNames = ["january", "february", "march", "april", "may", "june", 
+                        "july", "august", "september", "october", "november", "december"];
+    const monthIndex = monthNames.indexOf(monthDayYearMatch[1].toLowerCase());
+    const day = parseInt(monthDayYearMatch[2]);
+    const year = parseInt(monthDayYearMatch[3]);
+    let hours = parseInt(monthDayYearMatch[4]);
+    const minutes = parseInt(monthDayYearMatch[5]);
+    const isPM = monthDayYearMatch[6].toLowerCase() === "pm";
+    
+    if (monthIndex !== -1) {
+      if (isPM && hours !== 12) hours += 12;
+      if (!isPM && hours === 12) hours = 0;
+      
+      const date = new Date(year, monthIndex, day, hours, minutes, 0, 0);
+      console.log("✅ Extracted date from 'Month Day, Year at Time' pattern:", date.toISOString());
+      return date;
+    }
+  }
+
+  // Pattern 2: "December 13th, 2025 at 1 PM" (without minutes)
+  const monthDayYearPatternNoMin = /(january|february|march|april|may|june|july|august|september|october|november|december)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\s+at\s+(\d{1,2})\s*(am|pm)/i;
+  const monthDayYearMatchNoMin = message.match(monthDayYearPatternNoMin);
+  if (monthDayYearMatchNoMin) {
+    const monthNames = ["january", "february", "march", "april", "may", "june", 
+                        "july", "august", "september", "october", "november", "december"];
+    const monthIndex = monthNames.indexOf(monthDayYearMatchNoMin[1].toLowerCase());
+    const day = parseInt(monthDayYearMatchNoMin[2]);
+    const year = parseInt(monthDayYearMatchNoMin[3]);
+    let hours = parseInt(monthDayYearMatchNoMin[4]);
+    const isPM = monthDayYearMatchNoMin[5].toLowerCase() === "pm";
+    
+    if (monthIndex !== -1) {
+      if (isPM && hours !== 12) hours += 12;
+      if (!isPM && hours === 12) hours = 0;
+      
+      const date = new Date(year, monthIndex, day, hours, 0, 0, 0);
+      console.log("✅ Extracted date from 'Month Day, Year at Time' pattern (no minutes):", date.toISOString());
+      return date;
+    }
+  }
+
+  // Pattern 3: "make the date December 13th, 2025 at 1:51 PM"
+  const makeDatePattern = /make\s+the\s+date\s+(january|february|march|april|may|june|july|august|september|october|november|december)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\s+at\s+(\d{1,2}):(\d{2})\s*(am|pm)/i;
+  const makeDateMatch = message.match(makeDatePattern);
+  if (makeDateMatch) {
+    const monthNames = ["january", "february", "march", "april", "may", "june", 
+                        "july", "august", "september", "october", "november", "december"];
+    const monthIndex = monthNames.indexOf(makeDateMatch[1].toLowerCase());
+    const day = parseInt(makeDateMatch[2]);
+    const year = parseInt(makeDateMatch[3]);
+    let hours = parseInt(makeDateMatch[4]);
+    const minutes = parseInt(makeDateMatch[5]);
+    const isPM = makeDateMatch[6].toLowerCase() === "pm";
+    
+    if (monthIndex !== -1) {
+      if (isPM && hours !== 12) hours += 12;
+      if (!isPM && hours === 12) hours = 0;
+      
+      const date = new Date(year, monthIndex, day, hours, minutes, 0, 0);
+      console.log("✅ Extracted date from 'make the date' pattern:", date.toISOString());
+      return date;
+    }
+  }
+
+  // Pattern 4: Standard date formats MM/DD/YYYY or YYYY-MM-DD with time
+  const standardDatePattern = /(\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d{2}-\d{2})\s+at\s+(\d{1,2}):(\d{2})\s*(am|pm)/i;
+  const standardDateMatch = message.match(standardDatePattern);
+  if (standardDateMatch) {
+    const dateStr = standardDateMatch[1];
+    let hours = parseInt(standardDateMatch[2]);
+    const minutes = parseInt(standardDateMatch[3]);
+    const isPM = standardDateMatch[4].toLowerCase() === "pm";
+    
+    const date = new Date(dateStr);
+    if (!isNaN(date.getTime())) {
+      if (isPM && hours !== 12) hours += 12;
+      if (!isPM && hours === 12) hours = 0;
+      date.setHours(hours, minutes, 0, 0);
+      console.log("✅ Extracted date from standard format:", date.toISOString());
+      return date;
+    }
+  }
+
+  // Pattern 5: "tomorrow"
   if (lowerMessage.includes("tomorrow")) {
     const tomorrow = new Date(now);
     tomorrow.setDate(tomorrow.getDate() + 1);
     // Try to extract time
-    const timeMatch = message.match(/(\d{1,2})\s*(am|pm|:)/i);
+    const timeMatch = message.match(/(\d{1,2}):(\d{2})\s*(am|pm)|\d{1,2}\s*(am|pm)/i);
     if (timeMatch) {
-      let hours = parseInt(timeMatch[1]);
-      const isPM = lowerMessage.includes("pm");
+      let hours = parseInt(timeMatch[1] || timeMatch[0].match(/\d+/)?.[0] || "0");
+      const minutes = timeMatch[2] ? parseInt(timeMatch[2]) : 0;
+      const isPM = (timeMatch[3] || timeMatch[4] || "").toLowerCase() === "pm";
       if (isPM && hours !== 12) hours += 12;
       if (!isPM && hours === 12) hours = 0;
-      tomorrow.setHours(hours, 0, 0, 0);
+      tomorrow.setHours(hours, minutes, 0, 0);
     } else {
       tomorrow.setHours(currentAppt.getHours(), currentAppt.getMinutes(), 0, 0);
     }
+    console.log("✅ Extracted 'tomorrow':", tomorrow.toISOString());
     return tomorrow;
   }
 
-  // Handle "next week"
+  // Pattern 6: "next week"
   if (lowerMessage.includes("next week")) {
     const nextWeek = new Date(currentAppt);
     nextWeek.setDate(nextWeek.getDate() + 7);
+    const timeMatch = message.match(/(\d{1,2}):(\d{2})\s*(am|pm)|\d{1,2}\s*(am|pm)/i);
+    if (timeMatch) {
+      let hours = parseInt(timeMatch[1] || timeMatch[0].match(/\d+/)?.[0] || "0");
+      const minutes = timeMatch[2] ? parseInt(timeMatch[2]) : 0;
+      const isPM = (timeMatch[3] || timeMatch[4] || "").toLowerCase() === "pm";
+      if (isPM && hours !== 12) hours += 12;
+      if (!isPM && hours === 12) hours = 0;
+      nextWeek.setHours(hours, minutes, 0, 0);
+    } else {
+      nextWeek.setHours(currentAppt.getHours(), currentAppt.getMinutes(), 0, 0);
+    }
+    console.log("✅ Extracted 'next week':", nextWeek.toISOString());
     return nextWeek;
   }
 
-  // Try to parse date strings (basic implementation)
+  // Pattern 7: Try standard date formats without time
   const datePatterns = [
     /(\d{1,2})\/(\d{1,2})\/(\d{4})/,
     /(\d{4})-(\d{2})-(\d{2})/,
@@ -326,22 +461,25 @@ function extractDateFromMessage(message: string, currentAppointmentTime: string)
     if (match) {
       const date = new Date(match[0]);
       if (!isNaN(date.getTime())) {
-        // Preserve time from current appointment or extract from message
-        const timeMatch = message.match(/(\d{1,2})\s*(am|pm|:)/i);
+        // Extract time from message
+        const timeMatch = message.match(/(\d{1,2}):(\d{2})\s*(am|pm)|\d{1,2}\s*(am|pm)/i);
         if (timeMatch) {
-          let hours = parseInt(timeMatch[1]);
-          const isPM = lowerMessage.includes("pm");
+          let hours = parseInt(timeMatch[1] || timeMatch[0].match(/\d+/)?.[0] || "0");
+          const minutes = timeMatch[2] ? parseInt(timeMatch[2]) : 0;
+          const isPM = (timeMatch[3] || timeMatch[4] || "").toLowerCase() === "pm";
           if (isPM && hours !== 12) hours += 12;
           if (!isPM && hours === 12) hours = 0;
-          date.setHours(hours, 0, 0, 0);
+          date.setHours(hours, minutes, 0, 0);
         } else {
           date.setHours(currentAppt.getHours(), currentAppt.getMinutes(), 0, 0);
         }
+        console.log("✅ Extracted date from standard pattern:", date.toISOString());
         return date;
       }
     }
   }
 
+  console.log("❌ Could not extract date from message");
   return null;
 }
 
