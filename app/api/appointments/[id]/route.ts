@@ -34,6 +34,8 @@ export async function PATCH(
     if (body.status !== undefined) updateData.status = body.status;
     if (body.appointment_time !== undefined) {
       // Ensure appointment_time is a valid ISO string
+
+      console.log("body appointment",body.appointment_time)
       const date = new Date(body.appointment_time);
       if (isNaN(date.getTime())) {
         return NextResponse.json(
